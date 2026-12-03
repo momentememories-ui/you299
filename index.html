@@ -422,7 +422,7 @@
 </head>
 <body>
 
-  <audio id="bgMusic" loop preload="auto">
+  <audio id="bgMusic" loop preload="auto" playsinline>
     <source src="song.mp3" type="audio/mpeg">
   </audio>
 
@@ -478,22 +478,35 @@
 
     let continuousHeartsInterval = null;
 
-    function playAudioOnFirstInteraction() {
-      if (bgMusic && bgMusic.paused) {
-        bgMusic.play().then(() => {
-          console.log("Music started playing automatically");
-        }).catch((err) => {
-          console.log("Autoplay waiting for interaction:", err);
-        });
-      }
-      window.removeEventListener('touchstart', playAudioOnFirstInteraction);
-      window.removeEventListener('click', playAudioOnFirstInteraction);
-      window.removeEventListener('mousedown', playAudioOnFirstInteraction);
+    if (bgMusic) {
+      bgMusic.volume = 1.0;
+      bgMusic.load();
     }
 
-    window.addEventListener('touchstart', playAudioOnFirstInteraction, { passive: true });
-    window.addEventListener('click', playAudioOnFirstInteraction);
-    window.addEventListener('mousedown', playAudioOnFirstInteraction);
+    function playAudioOnFirstInteraction() {
+      if (!bgMusic) return;
+      if (bgMusic.readyState === 0) {
+        bgMusic.load();
+      }
+      if (bgMusic.paused) {
+        const playPromise = bgMusic.play();
+        if (playPromise && typeof playPromise.then === 'function') {
+          playPromise.then(() => {
+            window.removeEventListener('pointerdown', playAudioOnFirstInteraction, true);
+            window.removeEventListener('touchstart', playAudioOnFirstInteraction, true);
+            window.removeEventListener('click', playAudioOnFirstInteraction, true);
+            window.removeEventListener('mousedown', playAudioOnFirstInteraction, true);
+          }).catch((err) => {
+            console.log("Android audio retry on next gesture:", err);
+          });
+        }
+      }
+    }
+
+    window.addEventListener('pointerdown', playAudioOnFirstInteraction, { passive: true, capture: true });
+    window.addEventListener('touchstart', playAudioOnFirstInteraction, { passive: true, capture: true });
+    window.addEventListener('click', playAudioOnFirstInteraction, { capture: true });
+    window.addEventListener('mousedown', playAudioOnFirstInteraction, { capture: true });
 
     let isLit = false;
     let frictionScore = 0;
@@ -590,6 +603,7 @@
     }
 
     function onStart(e) {
+      playAudioOnFirstInteraction();
       if (e.cancelable) e.preventDefault();
       isDraggingMatch = true;
       const clientX = e.clientX || (e.touches && e.touches[0].clientX);
@@ -755,6 +769,7 @@
     const bigHeartContainer = document.getElementById('bigHeartContainer');
 
     heartTrigger.addEventListener('click', () => {
+      playAudioOnFirstInteraction();
       waterLevel = 0;
       waterFill.style.height = '0%';
       heartTrigger.style.display = 'none';
@@ -783,6 +798,7 @@
     }
 
     function startWatering() {
+      playAudioOnFirstInteraction();
       addWater();
       fillInterval = setInterval(addWater, 60);
     }
@@ -832,7 +848,7 @@
 
     const polaroidData = [
       { img: 'photo1.jpg', text: 'ถึงจะมีทะเลาะกันบ้าง<br>แต่ก็รักเสมอจ๋าๆเสมอนะครับ', top: '10%', left: '12%', rotate: '-7deg', duration: '1.8s', delay: '0s' },
-      { img: 'photo2.jpg', text: 'บูๆอาจจะพูดไม่รู้เรื่องบ้าง<br>ขอโทษจ๋าๆน้า', top: '10%', left: '52%', rotate: '6deg', duration: '2.4s', delay: '0.4s' },
+      { img: 'photo2.jpg', text: 'เค้าอาจจะพูดไม่รู้เรื่องบ้าง<br>ขอโทษจ๋าๆน้า', top: '10%', left: '52%', rotate: '6deg', duration: '2.4s', delay: '0.4s' },
       { img: 'photo3.jpg', text: 'บูๆรักจ๋าๆที่สุด', top: '38%', left: '32%', rotate: '-2deg', duration: '1.6s', delay: '0.2s' },
       { img: 'photo4.jpg', text: 'อยู่กับบูๆนานๆนะครับ', top: '60%', left: '10%', rotate: '5deg', duration: '2.2s', delay: '0.6s' },
       { img: 'photo5.jpg', text: 'รักจ๋าๆๆๆๆ', top: '62%', left: '54%', rotate: '-5deg', duration: '2.0s', delay: '0.3s' }
