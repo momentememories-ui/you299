@@ -478,6 +478,7 @@
 
     let continuousHeartsInterval = null;
     let musicStarted = false;
+    let usingWebAudio = false;
     let audioCtx = null;
     let audioBuffer = null;
     let webAudioSource = null;
@@ -488,7 +489,36 @@
       bgMusic.load();
     }
 
+    function detachUnlockListeners() {
+      window.removeEventListener('pointerdown', playAudioOnFirstInteraction, true);
+      window.removeEventListener('touchstart', playAudioOnFirstInteraction, true);
+      window.removeEventListener('click', playAudioOnFirstInteraction, true);
+      window.removeEventListener('mousedown', playAudioOnFirstInteraction, true);
+    }
+
+    function startWebAudioBuffer() {
+      if (!audioCtx || !audioBuffer || webAudioSource || usingWebAudio || musicStarted) return;
+      if (bgMusic && !bgMusic.paused) {
+        musicStarted = true;
+        detachUnlockListeners();
+        return;
+      }
+      if (bgMusic) {
+        bgMusic.pause();
+        bgMusic.currentTime = 0;
+      }
+      webAudioSource = audioCtx.createBufferSource();
+      webAudioSource.buffer = audioBuffer;
+      webAudioSource.loop = true;
+      webAudioSource.connect(audioCtx.destination);
+      webAudioSource.start(0);
+      usingWebAudio = true;
+      musicStarted = true;
+      detachUnlockListeners();
+    }
+
     async function loadAndPlayWebAudio() {
+      if (musicStarted || usingWebAudio || loadingBuffer) return;
       const AudioContextClass = window.AudioContext || window.webkitAudioContext;
       if (!AudioContextClass) return;
 
@@ -500,20 +530,11 @@
       }
 
       if (audioBuffer) {
-        if (!webAudioSource) {
-          webAudioSource = audioCtx.createBufferSource();
-          webAudioSource.buffer = audioBuffer;
-          webAudioSource.loop = true;
-          webAudioSource.connect(audioCtx.destination);
-          webAudioSource.start(0);
-          musicStarted = true;
-        }
+        startWebAudioBuffer();
         return;
       }
 
-      if (loadingBuffer) return;
       loadingBuffer = true;
-
       try {
         const response = await fetch('song.mp3', { cache: 'no-store' });
         if (!response.ok) throw new Error('song.mp3 not found');
@@ -522,14 +543,7 @@
         if (audioCtx.state === 'suspended') {
           await audioCtx.resume();
         }
-        if (!webAudioSource) {
-          webAudioSource = audioCtx.createBufferSource();
-          webAudioSource.buffer = audioBuffer;
-          webAudioSource.loop = true;
-          webAudioSource.connect(audioCtx.destination);
-          webAudioSource.start(0);
-          musicStarted = true;
-        }
+        startWebAudioBuffer();
       } catch (e) {
         console.log('WebAudio fallback error:', e);
       } finally {
@@ -538,38 +552,47 @@
     }
 
     function playAudioOnFirstInteraction() {
+      if (musicStarted) {
+        detachUnlockListeners();
+        return;
+      }
+
+      if (usingWebAudio) {
+        if (audioCtx && audioCtx.state === 'suspended') {
+          audioCtx.resume();
+        }
+        musicStarted = true;
+        detachUnlockListeners();
+        return;
+      }
+
+      if (bgMusic && !bgMusic.paused) {
+        musicStarted = true;
+        detachUnlockListeners();
+        return;
+      }
+
       if (bgMusic) {
         if (bgMusic.readyState === 0) {
           bgMusic.load();
         }
-        if (bgMusic.paused) {
-          const p = bgMusic.play();
-          if (p && typeof p.then === 'function') {
-            p.then(() => {
+        const p = bgMusic.play();
+        if (p && typeof p.then === 'function') {
+          p.then(() => {
+            if (!usingWebAudio) {
               musicStarted = true;
-            }).catch(() => {
-              loadAndPlayWebAudio();
-            });
-          } else {
+              detachUnlockListeners();
+            } else {
+              bgMusic.pause();
+            }
+          }).catch(() => {
             loadAndPlayWebAudio();
-          }
+          });
         } else {
-          musicStarted = true;
+          loadAndPlayWebAudio();
         }
-      }
-
-      if (audioCtx && audioCtx.state === 'suspended') {
-        audioCtx.resume();
-      }
-      if (!musicStarted) {
+      } else {
         loadAndPlayWebAudio();
-      }
-
-      if (musicStarted) {
-        window.removeEventListener('pointerdown', playAudioOnFirstInteraction, true);
-        window.removeEventListener('touchstart', playAudioOnFirstInteraction, true);
-        window.removeEventListener('click', playAudioOnFirstInteraction, true);
-        window.removeEventListener('mousedown', playAudioOnFirstInteraction, true);
       }
     }
 
