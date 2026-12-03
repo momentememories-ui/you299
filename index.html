@@ -477,29 +477,99 @@
     const backBtn = document.getElementById('backBtn');
 
     let continuousHeartsInterval = null;
+    let musicStarted = false;
+    let audioCtx = null;
+    let audioBuffer = null;
+    let webAudioSource = null;
+    let loadingBuffer = false;
 
     if (bgMusic) {
       bgMusic.volume = 1.0;
       bgMusic.load();
     }
 
-    function playAudioOnFirstInteraction() {
-      if (!bgMusic) return;
-      if (bgMusic.readyState === 0) {
-        bgMusic.load();
+    async function loadAndPlayWebAudio() {
+      const AudioContextClass = window.AudioContext || window.webkitAudioContext;
+      if (!AudioContextClass) return;
+
+      if (!audioCtx) {
+        audioCtx = new AudioContextClass();
       }
-      if (bgMusic.paused) {
-        const playPromise = bgMusic.play();
-        if (playPromise && typeof playPromise.then === 'function') {
-          playPromise.then(() => {
-            window.removeEventListener('pointerdown', playAudioOnFirstInteraction, true);
-            window.removeEventListener('touchstart', playAudioOnFirstInteraction, true);
-            window.removeEventListener('click', playAudioOnFirstInteraction, true);
-            window.removeEventListener('mousedown', playAudioOnFirstInteraction, true);
-          }).catch((err) => {
-            console.log("Android audio retry on next gesture:", err);
-          });
+      if (audioCtx.state === 'suspended') {
+        await audioCtx.resume();
+      }
+
+      if (audioBuffer) {
+        if (!webAudioSource) {
+          webAudioSource = audioCtx.createBufferSource();
+          webAudioSource.buffer = audioBuffer;
+          webAudioSource.loop = true;
+          webAudioSource.connect(audioCtx.destination);
+          webAudioSource.start(0);
+          musicStarted = true;
         }
+        return;
+      }
+
+      if (loadingBuffer) return;
+      loadingBuffer = true;
+
+      try {
+        const response = await fetch('song.mp3', { cache: 'no-store' });
+        if (!response.ok) throw new Error('song.mp3 not found');
+        const arrayBuffer = await response.arrayBuffer();
+        audioBuffer = await audioCtx.decodeAudioData(arrayBuffer);
+        if (audioCtx.state === 'suspended') {
+          await audioCtx.resume();
+        }
+        if (!webAudioSource) {
+          webAudioSource = audioCtx.createBufferSource();
+          webAudioSource.buffer = audioBuffer;
+          webAudioSource.loop = true;
+          webAudioSource.connect(audioCtx.destination);
+          webAudioSource.start(0);
+          musicStarted = true;
+        }
+      } catch (e) {
+        console.log('WebAudio fallback error:', e);
+      } finally {
+        loadingBuffer = false;
+      }
+    }
+
+    function playAudioOnFirstInteraction() {
+      if (bgMusic) {
+        if (bgMusic.readyState === 0) {
+          bgMusic.load();
+        }
+        if (bgMusic.paused) {
+          const p = bgMusic.play();
+          if (p && typeof p.then === 'function') {
+            p.then(() => {
+              musicStarted = true;
+            }).catch(() => {
+              loadAndPlayWebAudio();
+            });
+          } else {
+            loadAndPlayWebAudio();
+          }
+        } else {
+          musicStarted = true;
+        }
+      }
+
+      if (audioCtx && audioCtx.state === 'suspended') {
+        audioCtx.resume();
+      }
+      if (!musicStarted) {
+        loadAndPlayWebAudio();
+      }
+
+      if (musicStarted) {
+        window.removeEventListener('pointerdown', playAudioOnFirstInteraction, true);
+        window.removeEventListener('touchstart', playAudioOnFirstInteraction, true);
+        window.removeEventListener('click', playAudioOnFirstInteraction, true);
+        window.removeEventListener('mousedown', playAudioOnFirstInteraction, true);
       }
     }
 
